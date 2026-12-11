@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>트렌드 코리아 2026 고속 로컬 스캐너 v4</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+    body { background: #111; color: #fff; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    header { padding: 9px 12px; background: #1c1c1e; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #2c2c2e; gap: 8px; }
+    header h1 { font-size: 14px; font-weight: 700; white-space: nowrap; }
+    .status-badge { font-size: 11px; padding: 4px 8px; border-radius: 12px; background: #333; color: #ffd60a; white-space: nowrap; font-weight: 600; }
+    .status-badge.ready { background: #1b4332; color: #52b788; }
+    .status-badge.scanning { background: #003566; color: #64dfdf; }
+
+    .search-bar { padding: 7px 12px; background: #1c1c1e; display: flex; gap: 6px; border-bottom: 1px solid #2c2c2e; }
+    .search-bar input { flex: 1; padding: 7px 11px; border-radius: 8px; border: 1px solid #3a3a3c; background: #2c2c2e; color: #fff; font-size: 13px; outline: none; }
+    .search-bar button { padding: 7px 11px; border-radius: 8px; border: none; background: #3a3a3c; color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; }
+
+    .filter-bar { padding: 6px 12px; background: #161618; display: flex; align-items: center; justify-content: space-between; gap: 6px; border-bottom: 1px solid #2c2c2e; overflow-x: auto; }
+    .filter-group { display: flex; gap: 5px; align-items: center; }
+    .filter-label { font-size: 11px; color: #8e8e93; white-space: nowrap; margin-right: 2px; }
+    .chip-btn { padding: 4px 9px; border-radius: 14px; border: 1px solid #3a3a3c; background: #242426; color: #d1d1d6; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .chip-btn.active { background: #30d158; color: #000; border-color: #30d158; }
+
+    .camera-wrap { position: relative; flex: 1; background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 170px; }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .roi-overlay { position: absolute; inset: 0; pointer-events: none; display: flex; align-items: center; justify-content: center; }
+    .roi-box { width: 90%; height: 50%; border: 2px solid #30d158; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.50); position: relative; transition: border-color 0.15s ease; }
+    .roi-box.scanning { border-color: #0a84ff; }
+    .roi-label { position: absolute; top: -23px; left: 50%; transform: translateX(-50%); background: rgba(48, 209, 88, 0.92); color: #000; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 10px; white-space: nowrap; }
+    .roi-box.scanning .roi-label { background: rgba(10, 132, 255, 0.92); color: #fff; }
+
+    .controls { position: absolute; bottom: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; }
+    .controls > * { pointer-events: auto; }
+    .speed-tag { font-size: 11px; color: #d1d1d6; background: rgba(0,0,0,0.62); padding: 4px 8px; border-radius: 10px; }
+    .ctrl-btn { padding: 7px 12px; border-radius: 20px; border: 1px solid #555; background: rgba(28, 28, 30, 0.86); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .ctrl-btn.paused { background: rgba(255, 69, 58, 0.92); border-color: #ff453a; }
+
+    .result-panel { background: #1c1c1e; border-top: 2px solid #30d158; padding: 13px 14px; max-height: 45dvh; overflow-y: auto; }
+    .result-empty { color: #8e8e93; font-size: 13px; text-align: center; padding: 10px 0; line-height: 1.5; }
+    .match-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .q-tag { font-size: 12px; font-weight: 700; color: #64dfdf; background: #003566; padding: 3px 8px; border-radius: 6px; }
+    .score-tag { font-size: 11px; color: #aeaeb2; }
+    .q-text { font-size: 13.5px; line-height: 1.45; color: #e5e5ea; margin-bottom: 9px; }
+    .answer-box { background: #123524; border: 1px solid #30d158; border-radius: 10px; padding: 11px 12px; margin-bottom: 8px; }
+    .answer-label { font-size: 11px; color: #30d158; font-weight: 700; margin-bottom: 3px; }
+    .answer-text { font-size: 16.5px; font-weight: 800; color: #fff; line-height: 1.4; white-space: pre-line; }
+    .ocr-debug { font-size: 11px; color: #7c7c80; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .alt-list { margin-top: 8px; border-top: 1px solid #2c2c2e; padding-top: 6px; }
+    .alt-item { padding: 6px 4px; border-bottom: 1px solid #2c2c2e; font-size: 12px; color: #aeaeb2; cursor: pointer; }
+    .alt-item:active { background: #2c2c2e; }
+    .alt-item b { color: #30d158; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>트렌드2026 고속 스캐너 v4</h1>
+    <span id="statusBadge" class="status-badge">OCR 준비중...</span>
+  </header>
+
+  <div class="search-bar">
+    <input type="text" id="manualSearch" placeholder="수동 키워드 검색 (예: 켄타우로스, 근본이즘)" />
+    <button id="clearSearchBtn">지우기</button>
+  </div>
+
+  <div class="filter-bar">
+    <div class="filter-group">
+      <span class="filter-label">대비:</span>
+      <button class="chip-btn active" data-preset="standard">표준</button>
+      <button class="chip-btn" data-preset="high">고대비(모니터)</button>
+      <button class="chip-btn" data-preset="invert">반전(다크)</button>
+      <button class="chip-btn" data-preset="raw">원본</button>
+    </div>
+  </div>
+
+  <div class="camera-wrap" id="cameraWrap">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="roi-overlay">
+      <div class="roi-box" id="roiBox">
+        <div class="roi-label" id="roiLabel">문제를 박스 안에 비추면 고속 자동 인식</div>
+      </div>
+    </div>
+    <div class="controls">
+      <span class="speed-tag" id="speedTag">속도 측정 대기</span>
+      <button id="toggleScanBtn" class="ctrl-btn">자동스캔 ON</button>
+    </div>
+  </div>
+
+  <div class="result-panel" id="resultPanel">
+    <div class="result-empty">
+      API 키 없이 기기 자체에서 고속 자동 스캔합니다.<br/>
+      모니터 빛번짐이 있다면 상단 <b>고대비(모니터)</b>를 눌러보세요.
+    </div>
+  </div>
+
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+
+  <script>
+    const QUESTIONS = [{"id": "객관식 1", "type": "객관식", "q": "제로클릭 광고 유형 중, 유튜브 브이로그나 ASMR 속 PPL처럼 제품을 직접 홍보하기보다 일상 콘텐츠에 자연스럽게 녹여 노출하는 광고 방식은?", "choices": ["클릭 유도형 광고", "콘텐츠화된 광고", "키워드 중심 광고", "가격 비교형 광고"], "answer": "② 콘텐츠화된 광고", "answer_num": "②"}, {"id": "객관식 2", "type": "객관식", "q": "인간 고유의 역량과 AI의 압도적인 능력을 결합하여 이전에는 불가능했던 새로운 차원의 가치를 창출하는 하이브리드형 전문가를 의미하는 인재 유형은?", "choices": ["호모 루덴스 (Homo Ludens)", "켄타우로스형 인재 (Centaur Human)", "T자형 인재 (T-shaped Person)", "디카페인 인재 (Decaf Professional)"], "answer": "② 켄타우로스형 인재 (Centaur Human)", "answer_num": "②"}, {"id": "객관식 3", "type": "객관식", "q": "근본이즘의 주요 특징으로 가장 적절하지 않은 것은?", "choices": ["전통의 가치 재조명", "원조의 정통성과 고유한 가치 중시", "전통의 역사성보다 희소성과 소장 가치 중시", "클래식 선호와 아날로그의 낭만 추구"], "answer": "③ 전통의 역사성보다 희소성과 소장 가치 중시", "answer_num": "③"}, {"id": "객관식 4", "type": "객관식", "q": "(제로클릭) 검색과 클릭 과정이 사라지는 '제로클릭(Zero-click)' 시대에 기업이 취해야 할 마케팅 및 웹사이트 전략으로 가장 적절한 것은?", "choices": ["소비자가 직접 여러 페이지를 탐색하며 체류 시간을 늘리도록 복잡한 클릭 구조를 설계한다.", "사람 눈에 화려하게 보이는 디자인보다 AI가 정보를 수집·추천하기 좋은 형태로 데이터를 구조화한다.", "개인화 알고리즘 도입을 중단하고 모든 소비자에게 동일한 배너 광고를 노출한다.", "오프라인 매장을 전면 철수하고 키워드 검색 광고 예산만 집중적으로 확대한다."], "answer": "② 사람 눈에 화려하게 보이는 디자인보다 AI가 정보를 수집·추천하기 좋은 형태로 데이터를 구조화한다.", "answer_num": "②"}, {"id": "객관식 5", "type": "객관식", "q": "디지털 화면의 화소처럼 작고, 많고, 빠르게 변화하는 '픽셀라이프(Pixelated Life)'의 특징을 가장 잘 보여 주는 현상은?", "choices": ["10년 단위의 장기 적금 상품과 대형 가전제품의 판매 급증", "소용량·미니 사이즈 화장품, 쇼트폼 콘텐츠, 원데이 클래스 등 짧고 분절된 경험의 확산", "한 번 구매한 명품을 평생 수선하며 사용하는 장기 소유 문화의 정착", "대규모 패키지 해외여행을 선호하는 전통적 관광 수요의 회복"], "answer": "② 소용량·미니 사이즈 화장품, 쇼트폼 콘텐츠, 원데이 클래스 등 짧고 분절된 경험의 확산", "answer_num": "②"}, {"id": "객관식 6", "type": "객관식", "q": "구매 의사결정 과정에 관한 여러 가지 단계 중 셋째는?", "choices": ["인지", "탐색", "선택", "비교"], "answer": "④ 비교", "answer_num": "④"}, {"id": "객관식 7", "type": "객관식", "q": "\"프라이스 디코딩\"과 가장 관련이 깊은 소비 태도는?", "choices": ["가격이 비쌀수록 품질도 높다", "가격의 구성과 가치를 살펴 합리적인지 판단", "최저가 상품만 찾아 구매", "가격보다 브랜드의 역사만 따짐"], "answer": "② 가격의 구성과 가치를 살펴 합리적인지 판단", "answer_num": "②"}, {"id": "객관식 8", "type": "객관식", "q": "삶을 미리 계획하고 학습하며 살아간다는 레디코어의 특징 중 올바르지 않은 것은?", "choices": ["사전 계획", "충동적 소비", "인생 예행", "선제적 학습"], "answer": "② 충동적 소비", "answer_num": "②"}, {"id": "객관식 9", "type": "객관식", "q": "근본이즘의 네 가지 모습 중 어울리지 않는 것은?", "choices": ["문화적 근본: 역사를 넘어선 전통", "시대적 근본: 최신을 넘어서는 원조", "고전적 근본: 유행을 넘어서는 클래식", "디지털 근본: 0과 1로 모든 것을 설명"], "answer": "④ 디지털 근본: 0과 1로 모든 것을 설명", "answer_num": "④"}, {"id": "객관식 10", "type": "객관식", "q": "사전적으로는 잡식성, 파생적으로 여러 분야에 관심을 갖는다는 뜻도 함께 가지고 있는 용어는?", "choices": ["픽셀라이프", "옴니보어", "그라데이션 K", "토핑경제"], "answer": "② 옴니보어", "answer_num": "②"}, {"id": "객관식 11", "type": "객관식", "q": "행복해야 한다는 믿음에서 한 걸음 비켜서서 너무 행복하지도 너무 불행하지도 않은 일상, 무난·무탈하고 안온한 삶을 뜻하는 키워드는?", "choices": ["런트립", "아보하", "원포인트업", "기후감수성"], "answer": "② 아보하", "answer_num": "②"}, {"id": "객관식 12", "type": "객관식", "q": "AI와 디지털 기술이 빠르게 발전하는 시대에 근본이즘이 주목받는 이유로 가장 적절한 것은?", "choices": ["기술 발전을 중단하기 위해서", "과거의 모든 생활방식으로 돌아가기 위해서", "기술 발전 속에서 인간적인 가치와 본질적인 삶의 의미를 다시 찾으려 하기 때문에", "디지털 기기의 가격이 상승하기 때문에"], "answer": "③ 기술 발전 속에서 인간적인 가치와 본질적인 삶의 의미를 다시 찾으려 하기 때문에", "answer_num": "③"}, {"id": "객관식 13", "type": "객관식", "q": "책에서 선정한 2025년 10대 트렌드 상품이 아닌 것은?", "choices": ["키링", "AI", "저속노화 식단", "러닝"], "answer": "① 키링", "answer_num": "①"}, {"id": "객관식 14", "type": "객관식", "q": "인공지능 등장 후 간략해진 구매 과정에서 생략된 과정이 아닌 것은?", "choices": ["인지", "탐색", "비교", "선택"], "answer": "① 인지", "answer_num": "①"}, {"id": "객관식 15", "type": "객관식", "q": "현재 격변하는 AI·데이터·플랫폼에 대응하는 AX 조직과 반대되는, 과거 산업화 시대에 최적화됐던 경직된 기능 중심의 구조를 뜻하는 말은?", "choices": ["크로스 포지션 구조", "점조직 구조", "사일로 구조", "수평 구조"], "answer": "③ 사일로 구조", "answer_num": "③"}, {"id": "객관식 16", "type": "객관식", "q": "《트렌드 코리아 2026》의 ‘필코노미(Feelconomy)’ 트렌드를 반영한 브랜드·시각디자인 전략으로 가장 적절한 것은?", "choices": ["제품의 원가와 스펙 정보를 데이터 차트로 촘촘하게 나열한다.", "사용자가 별도 탐색을 하지 않도록 화면의 모든 시각 요소를 제거한다.", "소비자의 불안과 스트레스를 낮추고 정서적 위안·몰입을 주는 감각적 경험을 설계한다.", "유행에 맞춰 시즌마다 브랜드 로고와 컬러 시스템을 전면 교체한다."], "answer": "③ 소비자의 불안과 스트레스를 낮추고 정서적 위안·몰입을 주는 감각적 경험을 설계한다.", "answer_num": "③"}, {"id": "객관식 17", "type": "객관식", "q": "픽셀라이프(Pixelated Life)의 특징은?", "choices": ["모든 사람이 동일한 생활방식을 추구", "삶의 모든 영역을 하나의 기준으로 통일", "개인의 삶이 작은 단위로 세분화", "소비자가 오직 장기적인 계획에 따라서만 생활"], "answer": "③ 개인의 삶이 작은 단위로 세분화", "answer_num": "③"}, {"id": "객관식 18", "type": "객관식", "q": "휴먼 인 더 루프(인간-AI 파트너십) 관점에서 적절하지 않은 것은?", "choices": ["AI 학습에 사용되는 데이터의 편향이나 오류를 인간이 수정해야 한다.", "AI 활용의 효율을 높이기 위해 반복적인 상호작용을 최소화해야 한다.", "AI에게 창의적이고 명확한 질문을 던지는 능력이 중요하다.", "창작물 중 좋은 것을 선택하고 조합하는 것은 인간의 역할이다."], "answer": "② AI 활용의 효율을 높이기 위해 반복적인 상호작용을 최소화해야 한다.", "answer_num": "②"}, {"id": "객관식 19", "type": "객관식", "q": "AX 조직에서 다양한 일을 하며 여러 팀에 속해 구성원이나 팀이 하나로 고정되지 않은 포지션은?", "choices": ["미들 포지션", "프런트 포지션", "크로스 포지션", "인터섹션 포지션"], "answer": "③ 크로스 포지션", "answer_num": "③"}, {"id": "객관식 20", "type": "객관식", "q": "레디코어는 예측 불가능한 시대를 살아가기 위한 생존 방식으로 준비 상태의 삶이 핵심인 트렌드이다. 레디코어의 특징 3가지 중 아닌 것을 고르시오.", "choices": ["사전 계획", "인생 예행", "선제적 학습", "경험적 복습"], "answer": "④ 경험적 복습", "answer_num": "④"}, {"id": "객관식 21", "type": "객관식", "q": "최근 월마트에서 '에르메스 버킨백'과 유사한 디자인의 제품을 시중에 내놓았는데 이처럼 원본의 디자인이나 기능적 특징을 유사하게 구현하며 저렴하게 판매하는 제품을 무엇이라 부르는가?", "choices": ["듀프", "이미테이션", "복각", "짝퉁"], "answer": "① 듀프", "answer_num": "①"}, {"id": "객관식 22", "type": "객관식", "q": "소비자가 제품의 판매가격만 확인하는 것이 아니라 원재료비, 품질, 유통비용, 브랜드 가치 등을 비교해 가격이 합리적인지 판단한다. 이 현상은 무엇인가?", "choices": ["필코노미", "프라이스 디코딩", "레디코어", "근본이즘"], "answer": "② 프라이스 디코딩", "answer_num": "②"}, {"id": "객관식 23", "type": "객관식", "q": "‘Human on the Loop’의 설명으로 옳은 것은?", "choices": ["인간 중심, AI 보조", "AI 중심, 인간은 감독", "인간 개입 없음", "AI와 인간 완전 분리"], "answer": "② AI 중심, 인간은 감독", "answer_num": "②"}, {"id": "객관식 24", "type": "객관식", "q": "필코노미의 3국면에 해당하지 않는 것은?", "choices": ["기분 읽기", "부정적 감정 관리", "좋은 기분 창출", "가격 비교"], "answer": "④ 가격 비교", "answer_num": "④"}, {"id": "객관식 25", "type": "객관식", "q": "거대한 대중 유행이 오래가기보다, 작고 짧고 개인화된 마이크로 트렌드가 빠르게 생겼다 사라지는 생활 양식을 설명하는 키워드는?", "choices": ["픽셀라이프(Pixelated Life)", "휴먼 인 더 루프", "건강지능(HQ)", "프라이스 디코딩"], "answer": "① 픽셀라이프(Pixelated Life)", "answer_num": "①"}, {"id": "객관식 26", "type": "객관식", "q": "최근 소비 트렌드에서 AI 기술의 확산이 소비자에게 미치는 영향으로 가장 적절한 것은?", "choices": ["AI는 주로 기업 내부 업무에만 활용되며 소비자의 일상생활에는 큰 영향을 주지 않는다", "AI 활용으로 소비자의 정보 탐색과 선택 과정이 편리해지고 개인 맞춤형 서비스가 확대될 수 있다", "AI 기술이 발전할수록 소비자는 모든 제품을 동일한 기준으로 구매하게 된다", "AI 기술은 소비자의 구매 결정에 영향을 주지 않는다"], "answer": "② AI 활용으로 소비자의 정보 탐색과 선택 과정이 편리해지고 개인 맞춤형 서비스가 확대될 수 있다", "answer_num": "②"}, {"id": "객관식 27", "type": "객관식", "q": "급변하는 사회와 소비환경 속에서 기업이 경쟁력을 유지하기 위한 전략으로 가장 적절한 것은?", "choices": ["기존 성공 방식과 제품을 최대한 유지하여 변화에 따른 위험을 줄인다", "소비자의 의견보다는 기업 내부의 경험과 판단을 우선한다", "시장 변화와 소비자 요구를 지속적으로 파악하고 새로운 기술 및 서비스에 유연하게 대응한다", "모든 소비자를 대상으로 동일한 제품과 서비스를 제공한다"], "answer": "③ 시장 변화와 소비자 요구를 지속적으로 파악하고 새로운 기술 및 서비스에 유연하게 대응한다", "answer_num": "③"}, {"id": "객관식 28", "type": "객관식", "q": "최근 소비자들이 제품이나 서비스를 선택할 때 가격과 기능 외에 중요하게 고려하는 요소로 가장 적절한 것은?", "choices": ["기업의 생산량과 생산설비 규모", "기업의 조직 구성과 인원 수", "소비자의 가치관, 경험, 취향 및 제품이 제공하는 감성적 만족", "제품의 판매 지역과 제조 국가만을 기준으로 한 선택"], "answer": "③ 소비자의 가치관, 경험, 취향 및 제품이 제공하는 감성적 만족", "answer_num": "③"}, {"id": "객관식 29", "type": "객관식", "q": "'근본이즘'은 과거의 겉모습이나 분위기만 차용하는 단순 복고와 달리, 원재료·공법·철학 등 본질적 가치를 계승하고 회복하는 흐름이다. 이와 대비되는 개념은 무엇인가?", "choices": ["레트로", "미니멀리즘", "키치", "팝아트"], "answer": "① 레트로", "answer_num": "①"}, {"id": "객관식 30", "type": "객관식", "q": "불확실한 미래에 대비해 미리 계획하고 학습하며 '준비된 상태'를 지향하는 가치관을 무엇이라고 합니까?", "choices": ["필코노미 (Feelconomy)", "건강지능 (HQ)", "레디코어 (Ready-core)", "프라이스 디코딩 (Price Decoding)"], "answer": "③ 레디코어 (Ready-core)", "answer_num": "③"}, {"id": "객관식 31", "type": "객관식", "q": "《트렌드 코리아 2026》이 제시한 2026년 10대 트렌드 표제어로 알맞은 것은?", "choices": ["GOLDEN AGE", "HORSE POWER", "SMART FLOW", "DEEP VALUE"], "answer": "② HORSE POWER", "answer_num": "②"}, {"id": "객관식 32", "type": "객관식", "q": "AX 조직에서 직원에게 필요한 역량은?", "choices": ["AI 활용과 문제 해결 능력", "단순 반복 작업만", "기술 활용 거부", "변화에 대한 무관심"], "answer": "① AI 활용과 문제 해결 능력", "answer_num": "①"}, {"id": "객관식 33", "type": "객관식", "q": "1.5가구의 증가가 주거, 식품, 유통, 생활서비스 산업에 미치는 영향이 아닌 것은", "choices": ["소형 주거", "소용량 식품", "배달 유통", "생활 건강"], "answer": "④ 생활 건강", "answer_num": "④"}, {"id": "객관식 34", "type": "객관식", "q": "『트렌드 코리아 2026』이 강조하는 ‘휴먼 인 더 루프(Human-in-the-loop)’의 취지를 가장 잘 실천하고 있는 직장인의 태도는?", "choices": ["AI가 작성한 보고서의 수치와 논리에 오류가 없는지 최종 검증하고, 의사결정의 책임을 직접 진다.", "업무 속도를 높이기 위해 AI가 생성한 기획안을 수정 없이 그대로 결재 라인에 올린다.", "AI의 할루시네이션(환각) 현상이 우려되므로 모든 자료 조사와 초안 작성을 수작업으로만 진행한다.", "AI의 판단이 인간보다 객관적이므로 인사 평가나 전략 수립의 최종 결정권을 AI에 완전히 위임한다."], "answer": "① AI가 작성한 보고서의 수치와 논리에 오류가 없는지 최종 검증하고, 의사결정의 책임을 직접 진다.", "answer_num": "①"}, {"id": "객관식 35", "type": "객관식", "q": "최근 소비자들이 가격표를 볼 때 ‘프라이스 디코딩(Price Decoding)’ 경향을 보이면서 기업의 가격 전략에도 변화가 요구되고 있다. 다음 중 이 트렌드에 가장 현명하게 대응한 기업 사례는?", "choices": ["제품의 원재료 산지, 제조 공정, 유통 마진 구조를 투명하게 공개해 가격의 정당성을 설득했다.", "원가 절감을 위해 핵심 부품의 품질을 낮추고, 화려한 패키지 디자인으로 가격을 인상했다.", "'오늘만 반값' 같은 자극적인 할인 문구를 상시 노출해 소비자가 가격을 비교할 틈을 주지 않았다.", "유명 연예인을 모델로 기용한 대규모 광고비를 제품 가격에 전가하며 프리미엄 이미지를 강조했다."], "answer": "① 제품의 원재료 산지, 제조 공정, 유통 마진 구조를 투명하게 공개해 가격의 정당성을 설득했다.", "answer_num": "①"}, {"id": "객관식 36", "type": "객관식", "q": "'프라이스 디코딩(Price Decoding)'에서 가격 결정 항목에 포함되지 않는 것은?", "choices": ["역사", "신뢰감", "경쟁사", "희소성"], "answer": "③ 경쟁사", "answer_num": "③"}, {"id": "객관식 37", "type": "객관식", "q": "AX 조직의 구조적 변화 및 문화적 변화에 대한 내용으로 가장 올바른 것은?", "choices": ["사일로(SILO) 허물기는 직급 간 간격을 축소하여 상급자와 하급자 간 거리를 최소화하는 수직적 혁신이다.", "울트라 플랫(ULTRA-FLAT)은 부서 간 칸막이를 제거하여 한 사람이 여러 TF, 부서에 참여하는 수평적 혁신이다.", "학습문화의 '언런(Unlearn)'은 지금까지 학습한 것을 과감히 버리고 새로운 방식으로 시도하는 것을 의미한다.", "인재 확보 전략에서는 내부 인재 시장 운영보다 외부 인재 전쟁에만 집중하는 것이 중요하다."], "answer": "③ 학습문화의 '언런(Unlearn)'은 지금까지 학습한 것을 과감히 버리고 새로운 방식으로 시도하는 것을 의미한다.", "answer_num": "③"}, {"id": "객관식 38", "type": "객관식", "q": "'프라이스 디코딩(Price Decoding)'과 소비자가 따지는 가치에 대한 설명으로 가장 올바른 것은?", "choices": ["소비자가 가격의 '암호'를 해독하여 단순히 '비싸다/싸다'의 여부만을 즉각적으로 판단하는 행태이다.", "소비자는 가격 구성요소 5가지를 모두 복잡하게 계산하지 않고, 기본적 '상품 가치'와 부가적 '브랜드 가치'로 단순화하여 인식한다.", "'상품 가치(Product Value)'는 역사(헤리티지), 신뢰감(AS, 품질), 희소성(리셀 프리미엄)을 팩트 기반으로 분석하여 판단한다.", "'브랜드 가치(Brand Value)'는 재료, 성분, 공정 등 본질적 효용에 집중하여 광고 문구 중심으로 선택하는 가치이다."], "answer": "② 소비자는 가격 구성요소 5가지를 모두 복잡하게 계산하지 않고, 기본적 '상품 가치'와 부가적 '브랜드 가치'로 단순화하여 인식한다.", "answer_num": "②"}, {"id": "객관식 39", "type": "객관식", "q": "'1.5가구'의 개념과 '1.5가구 원칙'에 대한 내용으로 가장 올바른 것은?", "choices": ["‘1’은 선택적 연결과 지원을 의미하고, ‘0.5’는 절대적인 개인의 자율성을 의미한다.", "완전한 독립과 안전한 공동체를 동시에 완벽히 달성하는 고정된 가족 형태를 추구한다.", "'최소 간여의 원칙'은 연결은 하되 가치관, 라이프스타일에는 간섭을 최소화하는 것이다.", "'선택 가능의 원칙'은 돌봄, 경제, 정서적 지원 등 실질적 효용이 있을 때만 관계를 유지하는 것이다."], "answer": "③ '최소 간여의 원칙'은 연결은 하되 가치관, 라이프스타일에는 간섭을 최소화하는 것이다.", "answer_num": "③"}, {"id": "객관식 40", "type": "객관식", "q": "아이디어 제안자가 직접 팀을 이끌어 프로젝트를 수행하도록 하는 '파일럿 인 커맨드(Pilot in Command)' 제도를 도입한 기업은 어디인가?", "choices": ["코스맥스", "스포티파이", "엔비디아(NVIDIA)", "유니레버"], "answer": "③ 엔비디아(NVIDIA)", "answer_num": "③"}, {"id": "객관식 41", "type": "객관식", "q": "전문성(깊이), AI 활용 능력(새로운 다리), 자기 역량(지속 성장)을 모두 갖춘 인재상을 지칭하는 용어는 무엇인가?", "choices": ["T자형 인재", "외골수형 인재", "파이형 인재", "관리형 인재"], "answer": "③ 파이형 인재", "answer_num": "③"}, {"id": "객관식 42", "type": "객관식", "q": "사용자가 직접 클릭하지 않아도 브랜드 메시지를 인지하고 행동으로 이어지도록 유도하는 \"제로클릭 광고\"는 콘텐츠를 본 순간에 메시지를 전달하고 구매를 유도하는 목표 3가지 중 아닌 것은?", "choices": ["비클릭 광고", "콘텐츠화된 광고", "즉각적 경험 유도 광고", "탐색 광고"], "answer": "④ 탐색 광고", "answer_num": "④"}, {"id": "객관식 43", "type": "객관식", "q": "휴먼 인 더 루프의 핵심은?", "choices": ["AI 독립 의사결정", "인간의 개입과 검증", "AI 사용 배제", "검증 과정 생략"], "answer": "② 인간의 개입과 검증", "answer_num": "②"}, {"id": "객관식 44", "type": "객관식", "q": "트렌드 분석의 가장 중요한 목적은?", "choices": ["과거 사례 기록하기 위해", "미래 소비자와 사회 변화를 예측하기 위해", "경쟁사를 모방하기 위해", "기업 규모를 확대하기 위해"], "answer": "② 미래 소비자와 사회 변화를 예측하기 위해", "answer_num": "②"}, {"id": "객관식 45", "type": "객관식", "q": "디지털 전환의 설명으로 가장 적절한 것은?", "choices": ["종이 문서를 보관하는 과정", "오프라인 매장 운영하는 전략", "디지털 기술을 활용해 업무와 서비스를 혁신하는 것", "광고 예산을 줄이는 것"], "answer": "③ 디지털 기술을 활용해 업무와 서비스를 혁신하는 것", "answer_num": "③"}, {"id": "객관식 46", "type": "객관식", "q": "지속 가능성 소비와 가장 관련 있는 것은?", "choices": ["충동 구매 확대", "친환경 제품 선택", "대량 폐기 문화 확산", "과소비 장려"], "answer": "② 친환경 제품 선택", "answer_num": "②"}, {"id": "객관식 47", "type": "객관식", "q": "2026 트렌드 '건강지능(HQ)'의 특징이 아닌 것은?", "choices": ["데이터를 근거로 한 과학적 건강 관리", "질병 발생 전 미리 대처하는 선제적 예방", "신체와 정신을 아우르는 총체적 관리", "아플 때만 병원을 찾는 수동적 대처"], "answer": "④ 아플 때만 병원을 찾는 수동적 대처", "answer_num": "④"}, {"id": "객관식 48", "type": "객관식", "q": "AX 조직의 특성과 거리가 먼 것은?", "choices": ["유연한 조직 운영", "실무 중심 협업", "상명하복식 지시 강화", "AI와 인간의 협업"], "answer": "③ 상명하복식 지시 강화", "answer_num": "③"}, {"id": "객관식 49", "type": "객관식", "q": "AI 시대 상급자의 바람직한 소통 태도는?", "choices": ["세부 업무 통제", "AI 결과 검토 및 방향 제시", "기존 방식 고수", "의사결정 전부 위임"], "answer": "② AI 결과 검토 및 방향 제시", "answer_num": "②"}, {"id": "객관식 50", "type": "객관식", "q": "AI 시대 하급자의 역량으로 적절하지 않은 것은?", "choices": ["AI 활용 능력", "정보 검증 능력", "변화에 대한 학습 유연성", "자기 주도적 문제 해결 역량 축소"], "answer": "④ 자기 주도적 문제 해결 역량 축소", "answer_num": "④"}, {"id": "객관식 51", "type": "객관식", "q": "AI가 아무리 고도화될수록 결과물의 오류를 검증하고 최종 책임과 판단을 내리기 위해 인간이 반드시 개입해야 한다는 개념을 뜻하는 것은 무엇인가요?", "choices": ["제로 클릭", "레디코어", "휴먼 인 더 루프", "필코노미"], "answer": "③ 휴먼 인 더 루프", "answer_num": "③"}, {"id": "객관식 52", "type": "객관식", "q": "소비자의 기분과 감정이 구매 결정에 영향을 미치는 소비 트렌드는 무엇인가?", "choices": ["필코노미", "가성비", "프라이스 디코딩", "개인화"], "answer": "① 필코노미", "answer_num": "①"}, {"id": "객관식 53", "type": "객관식", "q": "한 기업이 고객 상담에 AI 챗봇을 도입했다. AI가 대부분의 문의를 처리하지만, 환불이나 고객의 감정이 크게 개입된 민원은 담당 직원이 대화 내용을 검토하고 최종 해결 방안을 결정한다.\n\n『트렌드 코리아 2026』의 키워드 중 이 사례를 가장 잘 설명하는 것은?", "choices": ["제로클릭", "휴먼 인 더 루프", "픽셀라이프", "AX 조직"], "answer": "② 휴먼 인 더 루프", "answer_num": "②"}, {"id": "객관식 54", "type": "객관식", "q": "다음은 한 소비자의 구매 행동이다.\nA: 스트레스가 심한 날에는 평소보다 비싸더라도 기분을 전환해 주는 디저트를 구매한다.\nB: 건강관리를 위해 자신의 수면 시간과 운동량을 기록하고, 데이터를 바탕으로 생활 습관을 조정한다.\nC: 제품의 광고 문구보다는 원재료와 제조 방식, 브랜드의 역사 등을 꼼꼼히 살펴본다.\n위 행동을 『트렌드 코리아 2026』의 키워드와 올바르게 연결한 것은?", "choices": ["A-필코노미 / B-건강지능(HQ) / C-근본이즘", "A-프라이스 디코딩 / B-픽셀라이프 / C-레디코어", "A-근본이즘 / B-건강지능(HQ) / C-필코노미", "A-필코노미 / B-AX 조직 / C-제로클릭"], "answer": "① A-필코노미 / B-건강지능(HQ) / C-근본이즘", "answer_num": "①"}, {"id": "객관식 55", "type": "객관식", "q": "한 유통 기업이 모든 고객에게 동일한 상품과 서비스를 제공하던 방식에서 벗어나, 소비자의 취향과 상황에 따라 상품 구성과 가격 정보를 세분화하고 있다.\n이러한 변화와 가장 밀접한 키워드 및 그 의미를 올바르게 설명한 것은?", "choices": ["1.5가구 – 전통적인 가족 구성원 중심의 소비 확대", "프라이스 디코딩 – 소비자가 가격의 구성과 가치를 능동적으로 해석하는 소비 행태", "레디코어 – 기업이 소비자의 구매 결정을 AI에 전적으로 맡기는 현상", "제로클릭 – 소비자가 가격 비교를 포기하고 브랜드 충성도만으로 구매하는 현상"], "answer": "② 프라이스 디코딩 – 소비자가 가격의 구성과 가치를 능동적으로 해석하는 소비 행태", "answer_num": "②"}, {"id": "객관식 56", "type": "객관식", "q": "AI라는 실행력에 감성과 지혜, 주체성을 결합해야 한다는 핵심 화두는 무엇입니까?", "choices": ["딥체인지", "호스파워", "넥스트 노멀", "퍼스트 무버"], "answer": "② 호스파워", "answer_num": "②"}, {"id": "객관식 57", "type": "객관식", "q": "《트렌드 코리아 2026》에서 말하는 ‘1.5가구’와 ‘AX 조직’에 대한 설명으로 가장 적절한 것은?", "choices": ["1.5가구는 완전한 고립만을 추구하며 외부의 도움이나 연결을 철저히 배제하는 가구 형태를 뜻한다.", "AX 조직은 AI 도입과 함께 경직된 수직적·부서별 칸막이를 줄이고 유연하고 자율적으로 일하는 조직 변화를 의미한다.", "1.5가구는 다인 가구와 달리 경제적 효율성이나 주거 지원은 전혀 고려하지 않는 개념이다.", "AX 조직은 AI를 활용하더라도 기존 업무 방식을 전혀 바꾸지 않고 그대로 유지하는 전통적 체제를 뜻한다."], "answer": "② AX 조직은 AI 도입과 함께 경직된 수직적·부서별 칸막이를 줄이고 유연하고 자율적으로 일하는 조직 변화를 의미한다.", "answer_num": "②"}, {"id": "객관식 58", "type": "객관식", "q": "『트렌드 코리아 2026』 서문에서 이번 10대 트렌드를 움직이는 가장 강력한 동력으로 꼽은 것은?", "choices": ["인공지능(AI)", "경기 불황", "기후 변화", "인구 감소"], "answer": "① 인공지능(AI)", "answer_num": "①"}, {"id": "객관식 59", "type": "객관식", "q": "무경계 소비자 시대에 인구통계 대신 라이프스타일·가치관·관심사를 기준으로 삼는 마케팅 접근법은?", "choices": ["데모그래픽스", "지오그래픽스", "사이코그래픽스", "인포그래픽스"], "answer": "③ 사이코그래픽스", "answer_num": "③"}, {"id": "객관식 60", "type": "객관식", "q": "러닝에서 '기록'보다 '즐거움'을 좇는 흐름을 뜻하는 말은?", "choices": ["오하운", "런트립", "펀러닝", "존투 러닝"], "answer": "③ 펀러닝", "answer_num": "③"}, {"id": "객관식 61", "type": "객관식", "q": "10대 키워드 중 AI와 인간의 협업에 속하는 것은?", "choices": ["레디코어", "필코노미", "근본이즘", "휴먼 인 더 루프"], "answer": "④ 휴먼 인 더 루프", "answer_num": "④"}, {"id": "객관식 62", "type": "객관식", "q": "다음 중 2026년 소비자의 라이프스타일 변화를 이끄는 메가트렌드와 가장 거리가 먼 것은 무엇인가요?", "choices": ["초개인화 및 파편화", "합리적 소비와 가치 디코딩", "획일화된 대중 소비의 부활", "리스크 회피와 철저한 준비"], "answer": "③ 획일화된 대중 소비의 부활", "answer_num": "③"}, {"id": "객관식 63", "type": "객관식", "q": "《트렌드 코리아 2026》의 저자들이 강조하는 현대 소비자의 가장 큰 특징은 무엇인가요?", "choices": ["수동적으로 광고를 받아들임", "주체적이고 능동적으로 가치를 판단함", "트렌드를 무조건 맹목적으로 추종함", "소비 활동을 전면 중단함"], "answer": "② 주체적이고 능동적으로 가치를 판단함", "answer_num": "②"}, {"id": "객관식 64", "type": "객관식", "q": "한 생태계 안의 여러 종이 상호작용하며 함께 진화한다는 생물학 개념을 차용한 『트렌드 코리아 2025』 키워드는?", "choices": ["공진화 전략", "토핑경제", "빅블러", "초협력"], "answer": "① 공진화 전략", "answer_num": "①"}, {"id": "객관식 65", "type": "객관식", "q": "레디코어(Ready-core)의 핵심 의미는?", "choices": ["현재의 소비와 즐거움을 중시하는 생활", "유행에 맞춰 생활하는 방식", "소비를 최대한 줄이는 생활방식", "미래의 불확실성에 대비해 미리 준비하는 생활방식"], "answer": "④ 미래의 불확실성에 대비해 미리 준비하는 생활방식", "answer_num": "④"}, {"id": "객관식 66", "type": "객관식", "q": "픽셀라이프(Pixelated Life)의 세 가지 특징으로 옳은 것은?", "choices": ["크게·적게·느리게", "작게·많게·빠르게", "길게·깊게·고정적으로", "비싸게·크게·단순하게"], "answer": "② 작게·많게·빠르게", "answer_num": "②"}, {"id": "객관식 67", "type": "객관식", "q": "1.5가구의 세 가지 원칙에 해당하지 않는 것은?", "choices": ["효용 충족의 원칙", "완전 종속의 원칙", "최소 간섭의 원칙", "선택 가능의 원칙"], "answer": "② 완전 종속의 원칙", "answer_num": "②"}, {"id": "객관식 68", "type": "객관식", "q": "소비자가 검색창에 질문을 입력하자 AI가 여러 웹사이트를 방문하지 않아도 필요한 정보를 요약해 바로 제공했다. 가장 관련 있는 트렌드는?", "choices": ["제로클릭", "건강지능", "근본이즘", "1.5가구"], "answer": "① 제로클릭", "answer_num": "①"}, {"id": "객관식 69", "type": "객관식", "q": "10대 키워드 중 가치와 본질에 속하는 것은?", "choices": ["근본이즘", "필코노미", "레디코어", "AX 조직"], "answer": "① 근본이즘", "answer_num": "①"}, {"id": "객관식 70", "type": "객관식", "q": "2026년 소비 트렌드를 대표하는 10대 키워드의 영문 앞 글자를 조합한 핵심 슬로건은?", "choices": ["Dragon Eyes", "Horse Power", "Snake Sense", "Tiger Power"], "answer": "② Horse Power", "answer_num": "②"}, {"id": "객관식 71", "type": "객관식", "q": "\"제로클릭\" 소비에 가장 가까운 사례는?", "choices": ["여러 사이트를 직접 비교한 뒤 고른다.", "검색어를 바꿔가며 원하는 정보를 찾는다.", "AI가 필요한 상품을 먼저 추천하고 구매 절차까지 간소화한다.", "매장에서 직원 설명을 듣고 제품을 고른다."], "answer": "③ AI가 필요한 상품을 먼저 추천하고 구매 절차까지 간소화한다.", "answer_num": "③"}, {"id": "객관식 72", "type": "객관식", "q": "2026년 소비 트렌드 중 하나인 '필코노미'에 해당하는 소비 행동으로 가장 적절한 것은?", "choices": ["개인의 기분, 감정 및 심리적 만족을 중요하게 생각하는 소비 행동", "제품의 가격만을 기준으로 구매하는 행동", "제품의 기능과 성능만을 고려하여 구매하는 행동", "주변 사람들이 많이 구매한 인기 제품을 그대로 따라 구매하는 행동"], "answer": "① 개인의 기분, 감정 및 심리적 만족을 중요하게 생각하는 소비 행동", "answer_num": "①"}, {"id": "객관식 73", "type": "객관식", "q": "'프라이스 디코딩'이라는 소비 트렌드에 대한 설명으로 가장 적절한 것은?", "choices": ["제품의 소재, 품질, 기능, 브랜드 가치 등을 비교하여 가격의 합리성을 판단하는 소비 행동", "가격이 가장 저렴한 제품을 무조건 선택하는 소비 행동", "유명 브랜드의 제품을 가격과 관계없이 구매하는 소비 행동", "제품의 가격이 높을수록 품질도 우수하다고 판단하는 소비 행동"], "answer": "① 제품의 소재, 품질, 기능, 브랜드 가치 등을 비교하여 가격의 합리성을 판단하는 소비 행동", "answer_num": "①"}, {"id": "객관식 74", "type": "객관식", "q": "'코리아 글로우업 챌린지'의 '글로우업(Glow-up)'은 '빛나다(glow)'와 무엇을 합친 말인가?", "choices": ["성장하다(grow up)", "잠자다(sleep)", "화내다(get angry)", "포기하다(give up)"], "answer": "① 성장하다(grow up)", "answer_num": "①"}, {"id": "객관식 75", "type": "객관식", "q": "신조어 '독파민'은 '독서(讀)'와 무엇을 합친 말인가?", "choices": ["독감", "독수리", "도파민", "독립운동"], "answer": "③ 도파민", "answer_num": "③"}, {"id": "객관식 76", "type": "객관식", "q": "함께 달리는 러너들 사이의 '땀맹'은 무엇으로 맺은 인연이라는 뜻인가?", "choices": ["눈물", "땀", "술", "돈"], "answer": "② 땀", "answer_num": "②"}, {"id": "객관식 77", "type": "객관식", "q": "한 소비자가 “오늘은 유난히 지쳤으니 기분 전환을 하고 싶다”며 퇴근길에 자신을 위한 꽃 한 송이를 샀다. 이처럼 자신의 기분을 돌보거나 원하는 감정을 느끼려는 마음이 구매로 이어지는 소비 트렌드는 무엇인가?", "choices": ["레디코어", "필코노미", "근본이즘", "픽셀라이프"], "answer": "② 필코노미", "answer_num": "②"}, {"id": "객관식 78", "type": "객관식", "q": "AI가 소비자의 필요를 예측해 상품이나 콘텐츠를 먼저 제안하고, 검색·클릭을 줄이는 트렌드는?", "choices": ["필코노미", "레디코어", "제로클릭", "근본이즘"], "answer": "③ 제로클릭", "answer_num": "③"}, {"id": "객관식 79", "type": "객관식", "q": "다음 설명과 키워드의 연결이 옳지 않은 것은?", "choices": ["감정과 기분이 소비에 영향을 줌 — 필코노미", "가격 구성과 합리성을 따져봄 — 프라이스 디코딩", "짧고 다양한 경험을 추구함 — 픽셀라이프", "독립적인 생활을 위해 외부 관계를 완전히 끊음 — 1.5가구"], "answer": "④ 독립적인 생활을 위해 외부 관계를 완전히 끊음 — 1.5가구", "answer_num": "④"}, {"id": "객관식 80", "type": "객관식", "q": "2026년 트렌드의 핵심 프레임은?", "choices": ["AI의 완전한 인간 대체", "인간과 AI의 상호작용", "소비자의 구매력만 강조", "경제상황만 강조"], "answer": "② 인간과 AI의 상호작용", "answer_num": "②"}, {"id": "객관식 81", "type": "객관식", "q": "AX(AI에 대응하는 바람직한 조직의 구조와 문화) 조직 문화에 해당하지 않는 것은?", "choices": ["부서 간 장벽 허물기", "자유로운 조직 문화", "KPI 성과 관리", "계속적인 배움의 문화"], "answer": "③ KPI 성과 관리", "answer_num": "③"}, {"id": "객관식 82", "type": "객관식", "q": "‘건강지능(HQ)’이 IQ, EQ와 함께 중요해지는 이유는?", "choices": ["건강 관리 능력이 개인의 경쟁력 지표로 부상하기 때문", "건강 정보가 더 이상 중요하지 않기 때문", "AI가 건강을 완전히 관리해 주기 때문", "운동만 하면 충분하기 때문"], "answer": "① 건강 관리 능력이 개인의 경쟁력 지표로 부상하기 때문", "answer_num": "①"}, {"id": "객관식 83", "type": "객관식", "q": "'1.5가구'와 '근본이즘'에 대한 설명으로 올바르게 연결된 것은?", "choices": ["1.5가구는 대가족 중심의 공동생활, 근본이즘은 첨단기술에 대한 무조건적인 추구를 의미한다.", "1.5가구는 1인 가구의 독립성을 유지하면서 관계와 연결을 보완하는 생활방식, 근본이즘은 본질과 기본 가치로 돌아가려는 경향을 의미한다.", "1.5가구는 결혼과 출산의 의무화, 근본이즘은 소비 확대를 의미한다.", "1.5가구는 주거 공간의 고급화, 근본이즘은 유행을 무조건 따르는 태도를 의미한다."], "answer": "② 1.5가구는 1인 가구의 독립성을 유지하면서 관계와 연결을 보완하는 생활방식, 근본이즘은 본질과 기본 가치로 돌아가려는 경향을 의미한다.", "answer_num": "②"}, {"id": "주관식 1 (단답형)", "type": "주관식", "q": "AX 조직 시대에 정해진 규칙이나 상하관계 없이, 목표에 따라 최적의 전문가들이 모여 협력하는 모델은 무엇인가?", "choices": [], "answer": "잼세션(Jam Session)", "answer_num": ""}, {"id": "주관식 2 (단답형)", "type": "주관식", "q": "탈진을 의미하는 키워드는?", "choices": [], "answer": "번아웃", "answer_num": ""}, {"id": "주관식 3 (단답형)", "type": "주관식", "q": "프롬프트 인젝션(Prompt Injection)이란?", "choices": [], "answer": "대형언어모델(LLM)에 악의적인 명령어를 숨겨 시스템을 조작하는 공격 방식", "answer_num": ""}, {"id": "주관식 4 (단답형)", "type": "주관식", "q": "얼굴 표정 관련 표현/인식/생성 기술의 트렌드를 뜻하는 말은 무엇인가?", "choices": [], "answer": "페이스테크", "answer_num": ""}, {"id": "주관식 5 (서술형)", "type": "주관식", "q": "AI가 점점 발전하는 시대에도 인간의 역할이 중요하게 여겨지는 이유를 한 가지 적어주세요.", "choices": [], "answer": "AI는 정보를 제공할 수 있지만, 최종적인 판단과 책임은 인간에게 있기 때문이다.", "answer_num": ""}, {"id": "주관식 6 (단답형)", "type": "주관식", "q": "코리빙 하우스 등에 입주해 각자의 개인 공간(1) 외에 공유 라운지, 주방, 세탁실 같은 공용 공간(0.5)을 함께 이용하며 생활하는 1.5가구의 유형은 무엇인가?", "choices": [], "answer": "시설 활용형", "answer_num": ""}, {"id": "주관식 7 (단답형)", "type": "주관식", "q": "근본이즘 트렌드 중 하나로 원래 있던 것을 모방하여 원형의 디자인, 소재, 기술 등을 최대한 유지해 다시 만드는 것을 의미하는 것은?", "choices": [], "answer": "복각", "answer_num": ""}, {"id": "주관식 8 (단답형)", "type": "주관식", "q": "《트렌드 코리아 2026》에서 2026년을 예측하며 가장 핵심적인 변수로 꼽은 기술 영역은 무엇인가요?", "choices": [], "answer": "생성형 AI 및 AX(AI Transformation)", "answer_num": ""}, {"id": "주관식 9 (단답형)", "type": "주관식", "q": "사용자가 직접 클릭할 필요 없이, AI가 능동적으로 최적의 추천과 결정을 제공하는 경험을 의미하는 키워드는 무엇입니까?", "choices": [], "answer": "제로클릭 (Zero Click)", "answer_num": ""}, {"id": "주관식 10 (단답형)", "type": "주관식", "q": "1.5가구의 3원칙을 쓰시오.", "choices": [], "answer": "선택 가능의 원칙 / 최소 간여의 원칙 / 효용 충족의 원칙", "answer_num": ""}, {"id": "주관식 11 (단답형)", "type": "주관식", "q": "개인의 취향과 소비 이력 등을 분석하여 맞춤형 상품이나 서비스를 제공하는 방식을 무엇이라고 하는가?", "choices": [], "answer": "개인화", "answer_num": ""}, {"id": "주관식 12 (서술형)", "type": "주관식", "q": "트렌드 코리아 2026의 키워드 중 본인이 생각하는 기업 경영에 가장 중요한 키워드를 선정하여 그 이유에 대해서 설명하시오.", "choices": [], "answer": "예) AX 조직 (AI Transformation)\n기업의 조직 경쟁력을 높이기 위해서는 단순히 직원들의 업무량을 늘리는 것이 아니라 AI와 디지털 기술을 활용하여 업무 효율성을 높여야 한다. 이는 최근 빠르게 변화하는 시장 환경에서 정확한 데이터 분석과 신속한 의사결정이 중요하기 때문이다. AX 조직을 잘 운용한다면 업무 효율성 향상, 비용 절감 및 의사결정 속도 등이 개선될 것으로 기대한다.", "answer_num": ""}, {"id": "주관식 13 (서술형)", "type": "주관식", "q": "Human-in-the-loop란 무엇인지 설명하시오.", "choices": [], "answer": "AI가 업무를 수행하는 과정에 인간이 반드시 개입해 방향을 설정하고 결과를 검증, 통제해야 한다는 원칙", "answer_num": ""}, {"id": "주관식 14 (단답형)", "type": "주관식", "q": "제품의 기능적 가치보다 소비자의 기분이나 감정이 경제를 움직이는 주동력이 되는 현상을 무엇이라고 합니까?", "choices": [], "answer": "필코노미 (Feelconomy)", "answer_num": ""}, {"id": "주관식 15 (단답형)", "type": "주관식", "q": "IQ, EQ를 넘어 최신 기술과 정보를 활용해 자신의 건강을 체계적이고 과학적으로 관리하는 능력을 무엇이라고 합니까?", "choices": [], "answer": "건강지능(HQ)", "answer_num": ""}, {"id": "주관식 16 (단답형)", "type": "주관식", "q": "불확실한 상황에서 실패 비용과 시간 낭비를 줄이기 위해 실행에 앞서 치밀하게 준비하고 시뮬레이션하는 태도를 뜻하는 2026년 키워드는 무엇인가?", "choices": [], "answer": "레디코어 (Ready-core)", "answer_num": ""}, {"id": "주관식 17 (단답형)", "type": "주관식", "q": "혼자만의 독립성과 자율성은 지키되, 필요할 때 가볍게 연결되고 도움을 주고받는 느슨한 관계·생활 형태를 뜻하는 키워드는?", "choices": [], "answer": "1.5가구", "answer_num": ""}, {"id": "주관식 18 (주관식)", "type": "주관식", "q": "2026년 붉은 말의 해를 맞아 이 책이 강조하는 ‘HORSE POWER’는 AI라는 빠르고 강력한 말 위에 누가 올라타야 한다고 말하나요? (한 단어로 적어 주세요)", "choices": [], "answer": "인간 (사람)", "answer_num": ""}, {"id": "주관식 19 (서술형)", "type": "주관식", "q": "픽셀라이프(Pixelated Life)의 개념에 대해서 설명하시오.", "choices": [], "answer": "소비와 경험이 작고 세분화된 단위로 나뉘는 라이프스타일을 의미한다. 소비자는 하나의 제품이나 경험에 집중하기보다 작은 단위의 다양한 경험을 짧게 즐기는 것을 선호한다.", "answer_num": ""}, {"id": "주관식 20 (단답형)", "type": "주관식", "q": "AI가 정확하지 않거나 사실이 아닌 조작된 정보를 자신 있게 생성하는 현상을 일컫는 말은?", "choices": [], "answer": "할루시네이션 (Hallucination)", "answer_num": ""}, {"id": "주관식 21 (단답형)", "type": "주관식", "q": "이상기후로 농작물과 원자재 공급이 줄어 물가가 오르는 현상은?", "choices": [], "answer": "기후플레이션", "answer_num": ""}, {"id": "주관식 22 (단답형)", "type": "주관식", "q": "‘필코노미(Feelconomy)’는 무엇이 소비의 핵심 동력이 되는 흐름을 뜻하는지 답하시오.", "choices": [], "answer": "기분(감정)", "answer_num": ""}, {"id": "주관식 23 (단답형)", "type": "주관식", "q": "AI 확산에 맞춰 부서 간의 경계를 낮추고 프로젝트 중심으로 유연하게 움직이는 조직 형태를 뜻하는 키워드는?", "choices": [], "answer": "AX 조직", "answer_num": ""}, {"id": "주관식 24 (단답형)", "type": "주관식", "q": "가상 경험이 주를 이루는 디지털 시대에, 손에 잡히는 물성을 부여해 매력을 만드는 힘을 뜻하는 키워드는?", "choices": [], "answer": "물성매력", "answer_num": ""}, {"id": "주관식 25 (서술형)", "type": "주관식", "q": "메인 슬로건은 붉은 말의 해를 상징하는 'HORSE POWER'입니다. AI 기술이 일상에 전면화된 2026년 환경에서, 거센 기술의 속도(AI라는 말)에 휘둘리지 않고 인간 고유의 통찰과 주도권을 유지하기 위해 개인과 기업이 갖추어야 할 태도를 '기수(Rider)'의 역할에 비유하여 2~3문장으로 서술하시오.", "choices": [], "answer": "AI라는 강력한 '말(Horse Power)'이 업무와 일상의 속도를 비약적으로 높여주는 시대일수록, 목적지를 정하고 고삐를 쥐는 '기수(인간)'의 방향 설정 능력이 중요하다. 따라서 개인과 기업은 AI가 도출한 결과물을 무비판적으로 수용하기보다, 핵심 문제를 정의하고 맥락을 검증하며 최종 의사결정의 책임을 지는 주도적 역량을 갖추어야 한다.", "answer_num": ""}, {"id": "주관식 26 (단답형)", "type": "주관식", "q": "AX 조직에서 요구되는 T-shaped 인재의 역량 세 가지를 작성하시오.", "choices": [], "answer": "① 전문성 ② AI 활용 능력 ③ 자기 성장 및 학습 역량", "answer_num": ""}, {"id": "주관식 27 (단답형)", "type": "주관식", "q": "『트렌드 코리아 2025』에서 연령·성별 등 고정관념에 얽매이지 않고 자기만의 소비 스타일을 가진 소비자를 부른 이름은?", "choices": [], "answer": "옴니보어", "answer_num": ""}, {"id": "주관식 28 (서술형)", "type": "주관식", "q": "트렌드 코리아 2026의 핵심 키워드인 휴먼 인 더 루프의 개념을 설명하고, AI 시대에도 인간의 개입과 판단이 필요한 이유를 서술하시오.", "choices": [], "answer": "휴먼 인 더 루프(Human-in-the-loop)란 AI가 정보를 분석하고 결과물을 생성하는 과정에 인간이 개입하여 검토하고 최종 판단을 내리는 것을 의미한다. AI는 높은 생산성과 효율성을 제공하지만 오류가 발생할 수 있으며, 윤리적 판단과 상황에 대한 종합적인 이해에는 한계가 있다. 따라서 인간은 AI를 활용하되 최종 의사결정과 책임의 주체가 되어야 한다.\n\n(핵심 키워드: 인간의 개입, AI의 한계, 최종 판단, 책임)", "answer_num": ""}, {"id": "주관식 29 (단답형)", "type": "주관식", "q": "AI가 제안한 발주량을 사람이 검토하고 최종 승인하는 방식은?", "choices": [], "answer": "휴먼 인 더 루프", "answer_num": ""}, {"id": "주관식 30 (서술형)", "type": "주관식", "q": "AI와 디지털 가상 기술이 만연해진 환경 속에서 부상한 '근본이즘(Root-ism)' 트렌드의 개념은?", "choices": [], "answer": "AI·디지털 가속화와 빠른 유행 속에서 화려한 겉치레 대신 원조·본질·기본기·정통성으로 돌아가려는 소비 및 문화 트렌드", "answer_num": ""}, {"id": "주관식 31 (단답형)", "type": "주관식", "q": "《트렌드 코리아 2026》이 제시한 키워드 중, 기술이 고도화되고 트렌드가 빠르게 변할수록 변하지 않는 원조와 본질, 오리지널리티에서 가치를 찾으려는 흐름은 무엇인가요?", "choices": [], "answer": "근본이즘", "answer_num": ""}, {"id": "주관식 32 (서술형)", "type": "주관식", "q": "‘휴먼 인 더 루프(Human-in-the-loop)’의 의미를 설명하고, AI로 신제품 소개문을 작성할 때 담당자가 이 원칙을 어떻게 적용할 수 있는지 한 가지 사례를 쓰시오.", "choices": [], "answer": "휴먼 인 더 루프란 AI가 수행하는 업무 과정에 사람이 개입해 결과를 검토하고 판단하는 방식이다. 예를 들어 담당자는 AI가 작성한 헬멧 소개문의 무게 수치를 해당 사이즈의 공식 사양과 대조하고, 오류가 있으면 수정한 뒤 게시를 승인한다.", "answer_num": ""}, {"id": "주관식 33 (단답형)", "type": "주관식", "q": "'트렌드 코리아 2026'의 핵심 주제인 HORSE POWER 10대 키워드 중 두 가지만 적어 보시오.", "choices": [], "answer": "휴먼 인 더 루프, 필코노미, 제로클릭, 레디코어, AX 조직, 픽셀라이프, 프라이스 디코딩, 건강지능(HQ), 1.5가구, 근본이즘 중 2가지 이상 적으면 됨", "answer_num": ""}, {"id": "주관식 34 (단답형)", "type": "주관식", "q": "픽셀라이프의 세 특징은?", "choices": [], "answer": "작게·많게·빠르게", "answer_num": ""}, {"id": "주관식 35 (서술형)", "type": "주관식", "q": "‘픽셀라이프’가 소비와 여가 활동에 미치는 영향은?", "choices": [], "answer": "거대하고 장기적인 목표나 경험보다, 작고 빠른 미니 경험·마이크로 트렌드를 여러 개 조합하며 사는 라이프스타일. \n소비와 여가도 ‘한 방에 올인’하기보다 다양한 작은 조각들을 즐기는 방식으로 바뀐다.", "answer_num": ""}, {"id": "주관식 36 (단답형)", "type": "주관식", "q": "소비자가 단순히 제품의 '비싸다/싸다'를 따지는 것을 넘어, 원가·유통·브랜드 가치 등 가격의 구성 요소를 세밀하게 분석하고 합리적으로 판단하는 소비 행태를 뜻하는 2026년 트렌드 키워드(한글 7글자)를 쓰시오.", "choices": [], "answer": "프라이스 디코딩\n(인정: 프라이스디코딩)", "answer_num": ""}, {"id": "주관식 37 (단답형)", "type": "주관식", "q": "AI 전환 시대를 맞아 기존의 수직적이고 경직된 부서 중심 구조를 탈피하고, AI 활용 능력과 업무 전문성을 결합하여 프로젝트 단위로 유연하고 자율적으로 협업하는 조직 모델을 가리키는 키워드는 무엇인가?", "choices": [], "answer": "AX 조직", "answer_num": ""}];
+
+    function normalize(str) {
+      return (str || '').toLowerCase().replace(/[^가-힣a-z0-9]/g, '');
+    }
+
+    function getBigrams(str) {
+      const set = new Set();
+      for (let i = 0; i < str.length - 1; i++) {
+        set.add(str.slice(i, i + 2));
+      }
+      return set;
+    }
+
+    const INDEXED_Q = QUESTIONS.map(item => {
+      const normQ = normalize(item.q);
+      const normAll = normalize(item.q + ' ' + item.choices.join(' '));
+      return {
+        ...item,
+        normQ,
+        normAll,
+        bigramsQ: getBigrams(normQ),
+        bigramsAll: getBigrams(normAll)
+      };
+    });
+
+    function findMatches(rawText) {
+      const norm = normalize(rawText);
+      if (norm.length < 4) return [];
+      const inputBigrams = getBigrams(norm);
+      if (inputBigrams.size === 0) return [];
+
+      const scored = INDEXED_Q.map(item => {
+        let hitQ = 0;
+        let hitAll = 0;
+        for (const bg of inputBigrams) {
+          if (item.bigramsQ.has(bg)) hitQ++;
+          if (item.bigramsAll.has(bg)) hitAll++;
+        }
+        const containQ = hitQ / inputBigrams.size;
+        const containAll = hitAll / inputBigrams.size;
+        const recallQ = item.bigramsQ.size > 0 ? hitQ / item.bigramsQ.size : 0;
+
+        let substrBonus = 0;
+        if (norm.length >= 8 && (item.normAll.includes(norm.slice(0, 8)) || norm.includes(item.normQ.slice(0, 8)))) {
+          substrBonus = 0.22;
+        }
+        const score = Math.min(1.0, (containQ * 0.52) + (containAll * 0.28) + (recallQ * 0.20) + substrBonus);
+        return { item, score };
+      });
+
+      scored.sort((a, b) => b.score - a.score);
+      return scored.slice(0, 3);
+    }
+
+    function manualFind(keyword) {
+      const norm = normalize(keyword);
+      if (!norm) return [];
+      const exact = INDEXED_Q.filter(item => item.normAll.includes(norm) || normalize(item.answer).includes(norm));
+      if (exact.length > 0) {
+        return exact.slice(0, 5).map(item => ({ item, score: 1.0 }));
+      }
+      return findMatches(keyword);
+    }
+
+    const video = document.getElementById('video');
+    const cameraWrap = document.getElementById('cameraWrap');
+    const canvas = document.getElementById('captureCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const statusBadge = document.getElementById('statusBadge');
+    const roiBox = document.getElementById('roiBox');
+    const roiLabel = document.getElementById('roiLabel');
+    const speedTag = document.getElementById('speedTag');
+    const resultPanel = document.getElementById('resultPanel');
+    const toggleScanBtn = document.getElementById('toggleScanBtn');
+    const manualSearch = document.getElementById('manualSearch');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+    const presetButtons = document.querySelectorAll('.chip-btn');
+
+    const FILTER_PRESETS = {
+      standard: 'grayscale(100%) contrast(155%)',
+      high: 'grayscale(100%) contrast(215%) brightness(112%)',
+      invert: 'invert(100%) grayscale(100%) contrast(185%)',
+      raw: 'none'
+    };
+
+    let currentPreset = 'standard';
+    let worker = null;
+    let isAutoScanning = true;
+    let isProcessing = false;
+
+    presetButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        presetButtons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentPreset = btn.getAttribute('data-preset');
+      });
+    });
+
+    function renderResult(matches, ocrText = '') {
+      if (!matches || matches.length === 0) {
+        if (ocrText) {
+          resultPanel.innerHTML = `<div class="result-empty">일치하는 문제를 찾지 못했습니다.<div class="ocr-debug">인식됨: ${ocrText}</div></div>`;
+        }
+        return;
+      }
+      const top = matches[0];
+      const pct = Math.min(99, Math.round(top.score * 100));
+      let html = `
+        <div class="match-meta">
+          <span class="q-tag">${top.item.id}</span>
+          <span class="score-tag">유사도 ${pct}%</span>
+        </div>
+        <div class="q-text">${top.item.q}</div>
+        <div class="answer-box">
+          <div class="answer-label">정답</div>
+          <div class="answer-text">${top.item.answer}</div>
+        </div>
+      `;
+      if (matches.length > 1) {
+        html += `<div class="alt-list">`;
+        for (let i = 1; i < matches.length; i++) {
+          const m = matches[i];
+          if (m.score >= 0.25) {
+            html += `<div class="alt-item" data-idx="${i}">[후보 ${i+1}] ${m.item.id}: ${m.item.q.slice(0, 32)}... → <b>${m.item.answer.slice(0, 26)}</b></div>`;
+          }
+        }
+        html += `</div>`;
+      }
+      if (ocrText) {
+        html += `<div class="ocr-debug">OCR 인식: ${ocrText.replace(/\n/g, ' ')}</div>`;
+      }
+      resultPanel.innerHTML = html;
+
+      // 후보 항목 탭 시 메인 정답으로 즉시 전환
+      resultPanel.querySelectorAll('.alt-item').forEach(el => {
+        el.addEventListener('click', () => {
+          const idx = parseInt(el.getAttribute('data-idx'), 10);
+          const reordered = [matches[idx], ...matches.filter((_, i) => i !== idx)];
+          renderResult(reordered, ocrText);
+        });
+      });
+    }
+
+    async function initCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+      } catch (err) {
+        statusBadge.textContent = '카메라 권한 오류';
+        resultPanel.innerHTML = `<div class="result-empty">카메라를 열 수 없습니다.<br/>Chrome/Safari 등 기본 브라우저에서 HTTPS로 접속했는지 확인해 주세요.<br/>(상단 수동 검색은 바로 사용 가능합니다)</div>`;
+      }
+    }
+
+    // 검은 화면 방지용 터치 재생 보완
+    cameraWrap.addEventListener('click', () => {
+      if (video.paused && video.srcObject) {
+        video.play().catch(() => {});
+      }
+    });
+
+    async function initOCR() {
+      try {
+        statusBadge.textContent = '한글 OCR 준비중...';
+        worker = await Tesseract.createWorker('kor', 1, {
+          logger: m => {
+            if (m.status === 'loading language traineddata') {
+              statusBadge.textContent = `한글 모델 다운중 (${Math.round(m.progress * 100)}%)`;
+            }
+          }
+        });
+        statusBadge.textContent = '고속 스캔 중';
+        statusBadge.className = 'status-badge ready';
+        scheduleNextScan(200);
+      } catch (e) {
+        statusBadge.textContent = 'OCR 로드 실패';
+      }
+    }
+
+    function scheduleNextScan(delayMs = 350) {
+      setTimeout(runContinuousScan, delayMs);
+    }
+
+    async function runContinuousScan() {
+      if (!worker) return;
+      if (!isAutoScanning || isProcessing || video.readyState < 2 || !video.videoWidth || manualSearch.value.trim().length > 0) {
+        scheduleNextScan(400);
+        return;
+      }
+
+      isProcessing = true;
+      const t0 = performance.now();
+      roiBox.classList.add('scanning');
+      statusBadge.textContent = '인식중...';
+      statusBadge.className = 'status-badge scanning';
+
+      try {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const cropW = Math.floor(vw * 0.90);
+        const cropH = Math.floor(vh * 0.50);
+        const cropX = Math.floor((vw - cropW) / 2);
+        const cropY = Math.floor((vh - cropH) / 2);
+
+        // 인식 속도와 가독성 균형을 맞춘 리사이즈 (최대 폭 720px)
+        const targetW = Math.min(720, cropW);
+        const targetH = Math.floor(cropH * (targetW / cropW));
+        canvas.width = targetW;
+        canvas.height = targetH;
+
+        ctx.filter = FILTER_PRESETS[currentPreset] || FILTER_PRESETS.standard;
+        ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, targetW, targetH);
+
+        const { data: { text } } = await worker.recognize(canvas);
+        const cleaned = text.trim();
+        const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+        speedTag.textContent = `스캔 ${elapsed}초`;
+
+        if (normalize(cleaned).length >= 5) {
+          const matches = findMatches(cleaned);
+          if (matches.length > 0 && matches[0].score >= 0.28) {
+            renderResult(matches, cleaned);
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        isProcessing = false;
+        roiBox.classList.remove('scanning');
+        if (isAutoScanning) {
+          statusBadge.textContent = '고속 스캔 중';
+          statusBadge.className = 'status-badge ready';
+        }
+        // 이전 스캔이 끝나자마자 0.35초 후 바로 다음 스캔 시작 (체감 약 1초 주기)
+        scheduleNextScan(350);
+      }
+    }
+
+    toggleScanBtn.addEventListener('click', () => {
+      isAutoScanning = !isAutoScanning;
+      toggleScanBtn.textContent = isAutoScanning ? '자동스캔 ON' : '일시정지됨';
+      toggleScanBtn.classList.toggle('paused', !isAutoScanning);
+      statusBadge.textContent = isAutoScanning ? '고속 스캔 중' : '일시정지';
+      statusBadge.className = isAutoScanning ? 'status-badge ready' : 'status-badge';
+    });
+
+    manualSearch.addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      if (!val) {
+        resultPanel.innerHTML = `<div class="result-empty">카메라를 문제에 비추면 자동으로 정답이 표시됩니다.</div>`;
+        return;
+      }
+      const matches = manualFind(val);
+      renderResult(matches, '');
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+      manualSearch.value = '';
+      resultPanel.innerHTML = `<div class="result-empty">카메라를 문제에 비추면 자동으로 정답이 표시됩니다.</div>`;
+    });
+
+    initCamera();
+    initOCR();
+  </script>
+</body>
+</html>
